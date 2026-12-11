@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 // MARK: - 会话消息
 
@@ -111,6 +111,7 @@ enum WeatherCode {
 enum RouteMode: String {
     case automobile = "驾车"
     case walking = "步行"
+    case riding = "骑行"
     case transit = "公交/地铁"
 }
 
@@ -122,6 +123,10 @@ struct RouteSummary {
     var requestedMode: RouteMode
     var steps: [String]
     var mapsURL: URL?
+    /// 自驾才有，高德返回的过路费预估
+    var extraCostText: String?
+    /// 数据来源说明
+    var sourceNote: String?
 
     var distanceText: String {
         distanceMeters >= 1000
@@ -134,9 +139,6 @@ struct RouteSummary {
         if minutes < 60 { return "\(max(minutes, 1)) 分钟" }
         return "\(minutes / 60) 小时 \(minutes % 60) 分钟"
     }
-
-    /// 公交/地铁模式苹果不返回耗时，用驾车时间做参考
-    var isTransitEstimate: Bool { requestedMode == .transit }
 }
 
 // MARK: - 日历
