@@ -7,6 +7,7 @@ enum CommandKind {
     case route
     case createEvent
     case querySchedule
+    case guide
     case help
 }
 
@@ -21,6 +22,8 @@ struct ParsedCommand {
     var eventStart: Date?
     var eventLocation: String?
     var queryDate: Date?
+    /// 找攻略的关键词
+    var keyword: String?
 }
 
 // MARK: - 正则小工具
@@ -70,6 +73,7 @@ final class IntentRouter {
         if isCreateEvent(text) { return parseCreateEvent(text) }
         if isQuerySchedule(text) { return parseQuerySchedule(text) }
         if isRoute(text) { return parseRoute(text) }
+        if isGuide(text) { return parseGuide(text) }
         if let city = detectCity(text), text.count <= 12 {
             // 只说「广州」也当成天气查询
             var command = ParsedCommand(kind: .weather)
@@ -111,8 +115,14 @@ final class IntentRouter {
     // MARK: 路线
 
     private func isRoute(_ text: String) -> Bool {
-        let keys = ["怎么走", "怎么去", "怎么到", "如何走", "如何到", "路线", "导航", "多远", "多久能到", "多久到", "打车", "开车过去", "坐地铁", "坐公交", "步行过去", "走过去", "骑车", "骑行", "单车", "自行车"]
-        return keys.contains { text.contains($0) }
+        let keys = ["怎么走", "怎么去", "怎么到", "如何走", "如何到", "路线", "导航", "多远", "多久能到", "多久到",
+                    "带我去", "我要去", "怎么过去", "打车", "开车过去", "坐地铁", "坐公交", "步行过去", "走过去",
+                    "骑车", "骑行", "单车", "自行车"]
+        if keys.contains(where: { text.contains($0) }) { return true }
+
+        // 「从 A 到 B」这种不带动词的说法也算路线
+        let pair = "从\\s*[^，,。？?！!\\s]{2,20}\\s*到\\s*[^，，,。？?！!\\s]{2,20}"
+        return zhuFirstMatch(pair, in: text) != nil
     }
 
     private func parseRoute(_ text: String) -> ParsedCommand {
@@ -127,7 +137,7 @@ final class IntentRouter {
             command.destination = cleanPlace(groups[2])
         } else if let groups = zhuFirstMatch("(?:去|到|往|回)\\s*([^，,。？?！!\\s]{2,20})", in: text) {
             command.destination = cleanPlace(groups[1])
-        } else if let groups = zhuFirstMatch("^\\s*(?:请问|帮我|查一下)?\\s*([^，,。？?！!\\s]{2,20}?)\\s*(?:怎么走|怎么去|怎么到|如何走|如何到|多远|多久)", in: text) {
+        } else if let groups = zhuFirstMatch("^\\s*(?:请问|帮我|查一下)?\\s*([^，,。？?！!\\s]{2,20}?)\\s*(?:怎么走|怎么去|怎么到|怎么过去|如何走|如何到|如何过去|多远|多久)", in: text) {
             // 「太古汇怎么走」这种地名在前的说法
             command.destination = cleanPlace(groups[1])
         }
@@ -161,7 +171,17 @@ final class IntentRouter {
                         "打车", "开车", "骑车", "骑行", "步行",
                         "怎么走", "怎么去", "怎么到", "如何走", "如何到", "多久能到", "多久到", "要多久",
                         "导航", "多远", "多久", "怎么", "呢", "啊", "呀", "？", "?", "。", "，", ",", "的"]
-        let prefixes = ["请问", "帮我查一下", "帮我查", "帮我", "查一下", "导航到", "带我去", "我要去", "从"]
+        let prefixes = ["请问", "帮我查一下", "帮我查", "帮我", "查一下", "导航到", "带我去", "我要去", "从",
+                        // 时间词不该混进地名：「明天早上去太古汇」里的「明天早上」
+                        "明天早上", "明天上午", "明天下午", "明天晚上", "明天",
+                        "今天早上", "今天上午", "今天下午", "今天晚上", "今天",
+                        "后天早上", "后天", "大后天", "早上", "上午", "中午", "下午", "傍晚", "晚上", "凌晨",
+                        "等会", "一会", "现在", "马上"]
+
+        // 「明天早上从家」剥到只剩「从家」时，把单字的「从」也去掉
+        if text.hasPrefix("从") && text.count >= 2 {
+            text = String(text.dropFirst())
+        }
 
         var didChange = true
         while didChange {
@@ -181,6 +201,27 @@ final class IntentRouter {
             text = text.replacingOccurrences(of: noise, with: "")
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: 找攻略
+
+    private func isGuide(_ text: String) -> Bool {
+        let keys = ["攻略", "探店", "小红书", "笔记", "种草", "安利", "必吃", "打卡", "好玩"]
+        return keys.contains { text.contains($0) }
+    }
+
+    private func parseGuide(_ text: String) -> ParsedCommand {
+        var command = ParsedCommand(kind: .guide)
+        var keyword = text
+        let noise = ["小红书", "探店帖", "探店", "攻略", "笔记", "帖子", "种草",
+                     "帮我找", "帮我搜", "帮我", "搜一下", "搜索", "找一下", "看看", "推荐", "搜"]
+        for word in noise {
+            keyword = keyword.replacingOccurrences(of: word, with: " ")
+        }
+        keyword = keyword.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        command.keyword = keyword.isEmpty ? text : keyword
+        return command
     }
 
     // MARK: 日程
