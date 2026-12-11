@@ -9,7 +9,7 @@
 | 工具 | 示例说法 |
 | --- | --- |
 | 天气 | 明天广州天气 / 后天深圳气温多少 / 这里会下雨吗 / 要不要带伞 |
-| 路线 | 从太古汇到正佳广场怎么走 / 走过去到天河城要多久 / 坐地铁从太古汇到珠江新城 / 去白云机场怎么走 |
+| 路线 | 从太古汇到正佳广场怎么走 / 走过去到天河城要多久 / 坐地铁从太古汇到珠江新城 / 骑车去体育中心 / 去白云机场怎么走 |
 | 日程（写入） | 明天下午三点提醒我开会 / 周五上午十点半在珠江新城开会 / 今晚八点提醒我打电话给妈妈 |
 | 日程（查询） | 今天有什么安排 / 帮我看看这周日程 |
 
@@ -17,24 +17,28 @@
 
 ---
 
-## 二、为什么一个 Key 都不用申请
+## 二、依赖了哪些服务
 
-四个能力全部走系统自带或公开接口，装上就能跑：
+只有路线需要一个 Key，其余全部走系统自带或公开接口：
 
 - **天气**：Open-Meteo 公开接口（城市名 → 经纬度 → 当日与未来两天预报），免费、无需注册。
-- **路线**：MapKit（`MKLocalSearch` 搜地点 + `MKDirections` 算路线），坐标在中国大陆由苹果地图自动处理，无需高德 Key。
+- **路线**：高德地图 Web 服务 API（POI 搜索 + 驾车/步行/骑行/公交四种算路），需要一个「Web服务」类型的 Key，个人免费额度对自用完全够。
 - **日程**：EventKit，直接读写系统日历，写入时自动加提前 10 分钟提醒。
 - **语音**：Speech 框架 + 麦克风，设备端识别优先（`requiresOnDeviceRecognition`），不支持时才走苹果服务器。
+
+### 为什么路线从 MapKit 换成高德
+
+苹果地图在中国大陆的底图数据本身就来自高德，但 MapKit 对第三方只开放了一部分能力：**公交/地铁算路在中国区直接不提供**，POI 搜索也明显偏弱，常见现象是地点被匹配到相邻的城市或者偏到几百米外。改成直接调高德接口后，公交换乘能给出具体线路、上车站和站数，跳转也变成高德自己的导航页。
+
+注意坐标系：`CLLocation` 给的是 WGS-84，高德要 GCJ-02，代码里做了转换（`CoordinateConverter`），不转换会整体偏移几百米——这是接高德最容易踩的坑。
 
 ---
 
 ## 三、装到 iPhone 上（关键步骤）
 
-### 第 0 步：先把 Xcode 升级到 26（必须先做）
+### 第 0 步：Xcode 版本
 
-开发机原本是 **Xcode 15.4（iOS 17.5 SDK）**，它的设备支持只到 iOS 16.4，装不进 iOS 17 以上的手机；而且它缺少 iOS 模拟器运行时，编译图标资源会报 `Failed to locate any simulator runtime`。
-
-请到 App Store 搜索 **Xcode** 更新到 26.x（约 3–8 GB，需要留出磁盘空间）。升级后本工程可以直接编译，不需要改任何代码——代码用的是 iOS 17 的 API，在 iOS 26 上完全兼容。
+开发机上一版是 Xcode 15.4（iOS 17.5 SDK），设备支持只到 iOS 16.4，装不进 iOS 17 以上的手机，而且缺少模拟器运行时会导致图标资源编译报 `Failed to locate any simulator runtime`。现在已升级到 **Xcode 27.2 / iOS 27.2 SDK**，两台 SDK 都实测编译通过，直接用即可。
 
 ### 第 1 步：打开工程
 
@@ -44,24 +48,32 @@
 open "XiaoZhu.xcodeproj"
 ```
 
-### 第 2 步：配置签名
+### 第 2 步：填高德 Key
+
+1. 去 [lbs.amap.com](https://lbs.amap.com) 注册并实名认证，控制台 → 应用管理 → 我的应用 → 创建新应用 → 添加 Key，**服务平台选「Web服务」**（不是 iOS、不是 Web端JS）。
+2. 把 `XiaoZhu/Secrets.example.xcconfig` 复制一份改名为 `Secrets.xcconfig`（同目录），把 Key 填进 `AMAP_KEY =` 后面。
+3. 重新编译一次即可生效。
+
+`Secrets.xcconfig` 已经写进 `.gitignore`，不会被提交到仓库——仓库是公开的，Key 泄露会被别人刷配额。不配置也能编译运行，只有路线功能会提示「还没配置高德 Key」。
+
+### 第 3 步：配置签名
 
 1. 左侧点蓝色工程图标 → TARGETS 下的 **XiaoZhu** → **Signing & Capabilities**
 2. **Team** 选你的 Apple ID（没有就点 Add Account 登录，免费的就行，不用买 99 美元开发者账号）
 3. **Bundle Identifier** 改成全球唯一的值，例如 `com.jerilyn.xiaozhu2026`。默认的 `com.jerilyn.xiaozhu` 如果提示被占用，加个数字就行。
 
-### 第 3 步：手机准备
+### 第 4 步：手机准备
 
 1. iPhone 用数据线连 Mac，手机上点「信任此电脑」
 2. iPhone 上打开：**设置 > 隐私与安全性 > 开发者模式**，打开后重启手机（这一步不做，Xcode 会报 "Developer Mode disabled"）
 
-### 第 4 步：运行
+### 第 5 步：运行
 
 1. Xcode 顶部设备栏选中你的 iPhone
 2. 点左上角 ▶️（或 ⌘R）
 3. 第一次会在手机上弹权限，**麦克风、语音识别、日历、定位全部选允许**——少一个对应功能就用不了
 
-### 第 5 步：如果 App 打不开，提示“不受信任的开发者”
+### 第 6 步：如果 App 打不开，提示"不受信任的开发者"
 
 手机上：**设置 > 通用 > VPN 与设备管理 > 开发者 App > 你的 Apple ID > 信任**。
 
@@ -81,10 +93,11 @@ XiaoZhu/
     ├── IntentRouter.swift      中文指令解析（规则匹配）+ 中文时间解析
     ├── SpeechRecognizer.swift  语音识别与麦克风管理
     ├── WeatherTool.swift       天气（Open-Meteo）
-    ├── RouteTool.swift         路线（MapKit）
+    ├── RouteTool.swift         路线（高德 Web API）+ 坐标系转换
     ├── CalendarTool.swift      日程（EventKit）
     ├── LocationProvider.swift  一次性定位
-    ├── Info.plist              权限说明文案
+    ├── Info.plist              权限说明文案 + Key 占位
+    ├── Secrets.example.xcconfig Key 模板（真正的 Secrets.xcconfig 不入库）
     └── Assets.xcassets         图标
 ```
 
@@ -104,18 +117,21 @@ XiaoZhu/
 
 ## 五、已知限制（先说清楚，别踩坑）
 
-1. **公交地铁不算路**。苹果的 `MKDirections` 在中国大陆不提供 transit 算路，所以选「公交/地铁」时算的是驾车时间做参考，卡片上会明说，并给一个「在苹果地图中打开」按钮跳到真正的公交方案。
-2. **意图解析是规则匹配，不是大模型**。说法太绕会退回帮助提示。好处是零成本、离线、响应快；等升级到 Xcode 26 后，可以接 Apple 的 Foundation Models 框架做自由表达理解（那一版才能真正“听懂人话”）。
+1. **公交方案依赖高德的城市编码**。用「当前位置」出发时，代码会先反查一次 adcode；如果定位权限被拒，公交模式会直接提示换成具体地名，不会瞎给一条路线。
+2. **意图解析是规则匹配，不是大模型**。说法太绕会退回帮助提示。好处是零成本、离线、响应快；后续可以接 Apple 的 Foundation Models 框架做自由表达理解（那一版才能真正"听懂人话"）。
 3. **语音识别依赖网络**。中文设备端模型不一定可用，不可用时会走苹果服务器，断网就用不了语音，但打字一直可用。
-4. **天气数据源是欧洲模型**，和国内 App 的体感数值会有细微差异，趋势判断没问题。
-5. **地点搜索依赖 Apple Maps 的 POI 库**。像「太古汇」这类大商场能搜到，太偏的小店可能搜不到，换成更完整的名字即可。
+4. **天气数据源是欧洲模型**，和国内 App 的体感数值会有细微差异，趋势判断没问题。天气和路线都需要联网，离线只剩日程可用。
+5. **路线有免费配额**。高德个人 Key 有每日调用上限，超了会返回配额错误，第二天恢复；自用基本碰不到。
 
 ---
 
 ## 六、构建验证说明
 
 - 全部 Swift 源码已通过 `swiftc -typecheck`（iOS 17.0 target，零警告）。
-- 完整 `.app` 构建在 Xcode 15.4 上会因为**缺少 iOS 模拟器运行时**卡在图标资源编译这一步，这是 Xcode 版本问题，不是代码问题；升级到 Xcode 26 后即可正常出包。
+- 已在 **Xcode 27.2 / iOS 27.2 SDK** 上完整编译通过（模拟器与真机两个 SDK 均 `BUILD SUCCEEDED`，图标资源正常编译进 `Assets.car`）。
+- 唯一残留警告是 `appintentsmetadataprocessor: no AppIntents.framework dependency found`，属于没有集成 App Intents 时的常规提示，可以忽略。
+
+装机前要自己准备的两件事：在 Xcode 的 Settings > Accounts 登录一次 Apple ID（免费账号也行），然后在 target 的 Signing & Capabilities 里选中自己的 Team、把 Bundle ID 改成唯一值（例如 `com.jerilyn.xiaozhu2026`）。免费账号签出来的 App 有效期只有 7 天，到期需要重新编译一次；付费开发者账号（每年 99 美元）则是 1 年。
 
 ## 七、下一阶段可以加什么
 
