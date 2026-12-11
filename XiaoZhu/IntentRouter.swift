@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - 意图类型
+// MARK: - 指令类型
 
 enum CommandKind {
     case weather
@@ -111,7 +111,7 @@ final class IntentRouter {
     // MARK: 路线
 
     private func isRoute(_ text: String) -> Bool {
-        let keys = ["怎么走", "怎么去", "怎么到", "如何走", "如何到", "路线", "导航", "多远", "多久能到", "多久到", "打车", "开车过去", "坐地铁", "坐公交", "步行过去", "走过去"]
+        let keys = ["怎么走", "怎么去", "怎么到", "如何走", "如何到", "路线", "导航", "多远", "多久能到", "多久到", "打车", "开车过去", "坐地铁", "坐公交", "步行过去", "走过去", "骑车", "骑行", "单车", "自行车"]
         return keys.contains { text.contains($0) }
     }
 
@@ -126,6 +126,9 @@ final class IntentRouter {
             command.origin = cleanPlace(groups[1])
             command.destination = cleanPlace(groups[2])
         } else if let groups = zhuFirstMatch("(?:去|到|往|回)\\s*([^，,。？?！!\\s]{2,20})", in: text) {
+            command.destination = cleanPlace(groups[1])
+        } else if let groups = zhuFirstMatch("^\\s*(?:请问|帮我|查一下)?\\s*([^，,。？?！!\\s]{2,20}?)\\s*(?:怎么走|怎么去|怎么到|如何走|如何到|多远|多久)", in: text) {
+            // 「太古汇怎么走」这种地名在前的说法
             command.destination = cleanPlace(groups[1])
         }
 
@@ -146,13 +149,18 @@ final class IntentRouter {
 
     private func detectMode(_ text: String) -> RouteMode {
         if text.contains("步行") || text.contains("走路") || text.contains("走过去") { return .walking }
+        if ["骑车", "骑行", "单车", "自行车", "骑过去"].contains(where: { text.contains($0) }) { return .riding }
         if ["公交", "地铁", "坐车", "大巴", "巴士", "公车"].contains(where: { text.contains($0) }) { return .transit }
         return .automobile
     }
 
     private func cleanPlace(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let suffixes = ["怎么走", "怎么去", "怎么到", "如何走", "如何到", "多久能到", "多久到", "要多久", "的路线", "路线", "导航", "多远", "多久", "怎么", "呢", "啊", "呀", "？", "?", "。", "，", ","]
+        let suffixes = ["路线查询", "路线规划", "的路线", "路线", "查询", "查一下", "规划",
+                        "走过去", "开车过去", "打车过去", "步行过去", "坐地铁", "坐公交", "坐车",
+                        "打车", "开车", "骑车", "骑行", "步行",
+                        "怎么走", "怎么去", "怎么到", "如何走", "如何到", "多久能到", "多久到", "要多久",
+                        "导航", "多远", "多久", "怎么", "呢", "啊", "呀", "？", "?", "。", "，", ",", "的"]
         let prefixes = ["请问", "帮我查一下", "帮我查", "帮我", "查一下", "导航到", "带我去", "我要去", "从"]
 
         var didChange = true
@@ -166,6 +174,11 @@ final class IntentRouter {
                 text = String(text.dropFirst(prefix.count))
                 didChange = true
             }
+        }
+
+        // 句中夹着的查询词/出行方式词一起清掉，例如「太古汇的路线查询」→「太古汇」
+        for noise in ["路线查询", "路线规划", "路线", "导航", "查询", "走过去", "开车过去", "打车过去"] {
+            text = text.replacingOccurrences(of: noise, with: "")
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
