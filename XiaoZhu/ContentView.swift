@@ -4,15 +4,16 @@ struct ContentView: View {
     @StateObject private var speech = SpeechRecognizer()
     @State private var messages: [ChatMessage] = []
     @State private var input = ""
+    @State private var showSettings = false
     @FocusState private var inputFocused: Bool
 
     private let router = IntentRouter.shared
 
     private static let starters = [
         "明天广州天气",
-        "从太古汇到正佳广场怎么走",
+        "从当前位置到太古汇的路线查询",
         "明天下午三点提醒我开会",
-        "今天有什么安排"
+        "太古汇附近有什么好吃的探店帖"
     ]
 
     var body: some View {
@@ -23,7 +24,16 @@ struct ContentView: View {
             inputBar
         }
         .background(Color(.systemGroupedBackground))
-        .onAppear(perform: seedGreeting)
+        .onAppear {
+            seedGreeting()
+            // 启动就把凭证仓库读起来，顺便跑一次存储自检
+            _ = CredentialsStore.shared
+            // 启动时先把定位授权要到，免得第一次问路线卡在弹窗上
+            LocationProvider.shared.warmUp()
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+        }
     }
 
     // MARK: 顶部
@@ -32,7 +42,7 @@ struct ContentView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("小助").font(.title2.bold())
-                Text("天气 · 路线 · 日程").font(.caption).foregroundStyle(.secondary)
+                Text("天气 · 路线 · 日程 · 攻略").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if speech.isRecording {
@@ -41,6 +51,14 @@ struct ContentView: View {
                     Text("正在听…").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("设置")
         }
         .padding(.horizontal, 20)
         .padding(.top, 10)
@@ -124,6 +142,16 @@ struct ContentView: View {
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .submitLabel(.send)
                     .onSubmit(sendCurrent)
+                    // 多行输入框的 Return 默认是换行，onSubmit 不会触发，
+                    // 所以盯住文本末尾的换行符，收到就直接发出去
+                    .onChange(of: currentText) { _, value in
+                        guard value.hasSuffix("\n") else { return }
+                        let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        input = ""
+                        speech.transcript = ""
+                        if speech.isRecording { speech.stop() }
+                        if !cleaned.isEmpty { send(cleaned) }
+                    }
 
                 micButton
                 sendButton
@@ -133,6 +161,14 @@ struct ContentView: View {
         }
         .padding(.top, 8)
         .background(.bar)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("发送") { sendCurrent() }
+                    .fontWeight(.semibold)
+                    .disabled(!canSend)
+            }
+        }
     }
 
     private var currentTextBinding: Binding<String> {
@@ -201,7 +237,7 @@ struct ContentView: View {
         messages.append(pending)
 
         Task { @MainActor in
-            let result = await reply(to: text)
+            let result = await replyWithTimeout(text)
             guard let index = messages.firstIndex(where: { $0.id == pending.id }) else { return }
             messages[index].pending = false
             messages[index].text = result.text
@@ -210,18 +246,49 @@ struct ContentView: View {
         }
     }
 
+    /// 给整条指令兜一个总超时，避免气泡一直停在「正在处理…」
+    private final class ReplyBox: @unchecked Sendable {
+        var value: (text: String, card: AssistantCard?, isError: Bool)?
+    }
+
+    private func replyWithTimeout(_ text: String, seconds: UInt64 = 45) async -> (text: String, card: AssistantCard?, isError: Bool) {
+        let box = ReplyBox()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.fillReply(text, into: box) }
+            group.addTask { await self.fillTimeout(seconds, into: box) }
+            _ = await group.next()
+            group.cancelAll()
+        }
+        return box.value ?? ("没拿到结果，再说一次试试。", nil, true)
+    }
+
+    @MainActor
+    private func fillReply(_ text: String, into box: ReplyBox) async {
+        let result = await reply(to: text)
+        if box.value == nil { box.value = result }
+    }
+
+    private func fillTimeout(_ seconds: UInt64, into box: ReplyBox) async {
+        try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+        if Task.isCancelled { return }
+        if box.value == nil {
+            box.value = ("这条超过 \(seconds) 秒还没算完，多半是定位没返回或高德没响应。把起点也说清楚再试一次，比如「从体育西路到太古汇」。", nil, true)
+        }
+    }
+
     private func seedGreeting() {
         guard messages.isEmpty else { return }
         messages.append(
             ChatMessage(
                 role: .assistant,
-                text: "我是小助。现在能帮你查天气、算路线、记日程。点下面话筒说话，或者直接打字。"
+                text: "我是小助。现在能帮你查天气、算路线、记日程、找攻略。点下面话筒说话，或者直接打字。"
             )
         )
     }
 
     // MARK: 指令分发
 
+    @MainActor
     private func reply(to text: String) async -> (text: String, card: AssistantCard?, isError: Bool) {
         let command = router.parse(text)
 
@@ -240,8 +307,9 @@ struct ContentView: View {
                 return ("要去哪儿？可以这样说：「从太古汇到正佳广场怎么走」。", nil, false)
             }
             do {
-                let summary = try await RouteTool.plan(origin: command.origin, destination: destination, mode: command.mode)
-                return ("\(summary.originName) → \(summary.destinationName)", .route(summary), false)
+                let comparison = try await RouteTool.compare(origin: command.origin, destination: destination, prefer: command.mode)
+                let head = "\(comparison.originName) → \(comparison.destinationName)：\(comparison.headline)"
+                return (head, .routes(comparison), false)
             } catch {
                 return (error.localizedDescription, nil, true)
             }
@@ -272,17 +340,30 @@ struct ContentView: View {
                 return (error.localizedDescription, nil, true)
             }
 
+        case .guide:
+            let keyword = command.keyword ?? text
+            do {
+                let result = try await GuideTool.search(keyword: keyword, servers: CredentialsStore.shared.servers)
+                let summary = result.notes.isEmpty
+                    ? "「\(keyword)」这次没搜到结构化笔记。"
+                    : "「\(keyword)」找到 \(result.notes.count) 条笔记，点开看原文。"
+                return (summary, .notes(result), false)
+            } catch {
+                return (error.localizedDescription, nil, true)
+            }
+
         case .help:
             return (Self.helpText, nil, false)
         }
     }
 
     private static let helpText = """
-    我目前只认三件事：
+    我目前只认四件事：
 
     • 天气：「明天广州天气」「这里会下雨吗」
-    • 路线：「从太古汇到正佳广场怎么走」「走过去要多久」
+    • 路线：「从当前位置到太古汇的路线查询」「太古汇怎么走」
     • 日程：「明天下午三点提醒我开会」「今天有什么安排」
+    • 攻略：「太古汇附近有什么好吃的探店帖」（需要先在设置里配 MCP 服务）
     """
 }
 
@@ -344,10 +425,14 @@ struct CardView: View {
             WeatherCardView(snapshot: snapshot)
         case .route(let summary):
             RouteCardView(summary: summary)
+        case .routes(let comparison):
+            RouteOptionsCardView(comparison: comparison)
         case .eventSaved(let draft):
             EventSavedCardView(draft: draft)
         case .eventList(let title, let items):
             EventListCardView(title: title, items: items)
+        case .notes(let result):
+            NoteCardView(result: result)
         }
     }
 }
@@ -476,6 +561,112 @@ struct RouteCardView: View {
     }
 }
 
+// MARK: - 多方案路线卡片
+
+struct RouteOptionsCardView: View {
+    let comparison: RouteComparison
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(comparison.originName).lineLimit(1)
+                Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
+                Text(comparison.destinationName).lineLimit(1)
+            }
+            .font(.subheadline.weight(.medium))
+
+            ForEach(comparison.options) { option in
+                optionRow(option)
+            }
+
+            Text("点右侧按钮在高德地图里看实时路况和完整走法")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func optionRow(_ option: RouteSummary) -> some View {
+        let isFastest = comparison.fastest?.requestedMode == option.requestedMode
+        let asked = option.requestedMode == comparison.requestedMode
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: symbol(for: option.requestedMode))
+                    .font(.system(size: 16))
+                    .frame(width: 22)
+                    .foregroundStyle(.tint)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(option.requestedMode.rawValue)
+                            .font(.subheadline.weight(.medium))
+                        if isFastest {
+                            Text("最快")
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.16), in: Capsule())
+                        }
+                        if asked && !isFastest {
+                            Text("你问的")
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    Text("\(option.durationText) · \(option.distanceText)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if let url = option.mapsURL {
+                    Link(destination: url) {
+                        Label("高德", systemImage: "arrow.up.right.square")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
+                }
+            }
+
+            if let extra = option.extraCostText {
+                Text(extra)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 32)
+            }
+
+            if asked, !option.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(option.steps.prefix(3).enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .top, spacing: 5) {
+                            Text("\(index + 1).").font(.caption2).foregroundStyle(.tertiary)
+                            Text(step).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.leading, 32)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func symbol(for mode: RouteMode) -> String {
+        switch mode {
+        case .automobile: return "car.fill"
+        case .transit: return "tram.fill"
+        case .walking: return "figure.walk"
+        case .riding: return "bicycle"
+        }
+    }
+}
+
 // MARK: - 日程卡片
 
 struct EventSavedCardView: View {
@@ -559,5 +750,91 @@ extension Date {
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 EEEE"
         return formatter.string(from: self)
+    }
+}
+// MARK: - 笔记卡片（找攻略）
+
+struct NoteCardView: View {
+    let result: GuideResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "book.fill")
+                    .font(.caption)
+                    .foregroundStyle(.pink)
+                Text(result.keyword)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(result.notes.count) 条")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if result.notes.isEmpty {
+                if let raw = result.rawText {
+                    Text(raw)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(10)
+                    Text("返回内容不是标准笔记结构，先原样贴出来。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("这次没有搜到内容。换个说法，或者检查设置里的 MCP 服务。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                let shown = Array(result.notes.prefix(6))
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, note in
+                    Group {
+                        if let url = note.url {
+                            Link(destination: url) { noteRow(note) }
+                        } else {
+                            noteRow(note)
+                        }
+                    }
+                    if index < shown.count - 1 {
+                        Divider()
+                    }
+                }
+            }
+
+            Text("数据来自「\(result.serverName)」的 \(result.toolName)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func noteRow(_ note: GuideNote) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .top, spacing: 6) {
+                Text(note.title)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if note.url != nil {
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            let meta = [note.author, note.likes.isEmpty ? nil : "赞 \(note.likes)", note.desc.isEmpty ? nil : note.desc]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            if !meta.isEmpty {
+                Text(meta)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
