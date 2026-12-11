@@ -17,6 +17,10 @@
 		1A2B3C4D5E6F7A8B9C0D1E19 /* CalendarTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E18 /* CalendarTool.swift */; };
 		1A2B3C4D5E6F7A8B9C0D1E1B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E1A /* Assets.xcassets */; };
 		1A2B3C4D5E6F7A8B9C0D1E24 /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E23 /* LocationProvider.swift */; };
+		1A2B3C4D5E6F7A8B9C0D1E31 /* CredentialsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E30 /* CredentialsStore.swift */; };
+		1A2B3C4D5E6F7A8B9C0D1E33 /* MCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E32 /* MCPClient.swift */; };
+		1A2B3C4D5E6F7A8B9C0D1E35 /* GuideTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E34 /* GuideTool.swift */; };
+		1A2B3C4D5E6F7A8B9C0D1E37 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7A8B9C0D1E36 /* SettingsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +38,10 @@
 		1A2B3C4D5E6F7A8B9C0D1E23 /* LocationProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationProvider.swift; sourceTree = "<group>"; };
 		1A2B3C4D5E6F7A8B9C0D1E25 /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Secrets.xcconfig; path = XiaoZhu/Secrets.xcconfig; sourceTree = SOURCE_ROOT; };
 		1A2B3C4D5E6F7A8B9C0D1E26 /* Secrets.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.example.xcconfig; sourceTree = "<group>"; };
+		1A2B3C4D5E6F7A8B9C0D1E30 /* CredentialsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialsStore.swift; sourceTree = "<group>"; };
+		1A2B3C4D5E6F7A8B9C0D1E32 /* MCPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPClient.swift; sourceTree = "<group>"; };
+		1A2B3C4D5E6F7A8B9C0D1E34 /* GuideTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideTool.swift; sourceTree = "<group>"; };
+		1A2B3C4D5E6F7A8B9C0D1E36 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,6 +83,10 @@
 				1A2B3C4D5E6F7A8B9C0D1E16 /* RouteTool.swift */,
 				1A2B3C4D5E6F7A8B9C0D1E18 /* CalendarTool.swift */,
 				1A2B3C4D5E6F7A8B9C0D1E23 /* LocationProvider.swift */,
+				1A2B3C4D5E6F7A8B9C0D1E30 /* CredentialsStore.swift */,
+				1A2B3C4D5E6F7A8B9C0D1E32 /* MCPClient.swift */,
+				1A2B3C4D5E6F7A8B9C0D1E34 /* GuideTool.swift */,
+				1A2B3C4D5E6F7A8B9C0D1E36 /* SettingsView.swift */,
 				1A2B3C4D5E6F7A8B9C0D1E1A /* Assets.xcassets */,
 				1A2B3C4D5E6F7A8B9C0D1E1C /* Info.plist */,
 				1A2B3C4D5E6F7A8B9C0D1E25 /* Secrets.xcconfig */,
@@ -162,6 +174,10 @@
 				1A2B3C4D5E6F7A8B9C0D1E17 /* RouteTool.swift in Sources */,
 				1A2B3C4D5E6F7A8B9C0D1E19 /* CalendarTool.swift in Sources */,
 				1A2B3C4D5E6F7A8B9C0D1E24 /* LocationProvider.swift in Sources */,
+				1A2B3C4D5E6F7A8B9C0D1E31 /* CredentialsStore.swift in Sources */,
+				1A2B3C4D5E6F7A8B9C0D1E33 /* MCPClient.swift in Sources */,
+				1A2B3C4D5E6F7A8B9C0D1E35 /* GuideTool.swift in Sources */,
+				1A2B3C4D5E6F7A8B9C0D1E37 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
