@@ -22,8 +22,10 @@ struct ChatMessage: Identifiable {
 enum AssistantCard {
     case weather(WeatherSnapshot)
     case route(RouteSummary)
+    case routes(RouteComparison)
     case eventSaved(CalendarEventDraft)
     case eventList(title: String, items: [CalendarItem])
+    case notes(GuideResult)
 }
 
 // MARK: - 天气
@@ -115,7 +117,8 @@ enum RouteMode: String {
     case transit = "公交/地铁"
 }
 
-struct RouteSummary {
+struct RouteSummary: Identifiable {
+    var id: String { requestedMode.rawValue }
     var originName: String
     var destinationName: String
     var distanceMeters: Double
@@ -138,6 +141,28 @@ struct RouteSummary {
         let minutes = Int((travelSeconds / 60).rounded())
         if minutes < 60 { return "\(max(minutes, 1)) 分钟" }
         return "\(minutes / 60) 小时 \(minutes % 60) 分钟"
+    }
+}
+
+// MARK: - 多方案路线
+
+/// 一次把驾车、公交、步行（能算出来的都算上）摆在一起比较
+struct RouteComparison {
+    var originName: String
+    var destinationName: String
+    /// 顺序固定：驾车、公交、步行、骑行
+    var options: [RouteSummary]
+    /// 用户这句话里问的方式，用来在卡片上打标
+    var requestedMode: RouteMode
+
+    var fastest: RouteSummary? {
+        options.min { $0.travelSeconds < $1.travelSeconds }
+    }
+
+    /// 气泡里的一句话结论
+    var headline: String {
+        let parts = options.map { "\($0.requestedMode.rawValue) \($0.durationText)" }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -166,10 +191,11 @@ enum AssistantError: LocalizedError {
     case route(String)
     case calendar(String)
     case location(String)
+    case guide(String)
 
     var errorDescription: String? {
         switch self {
-        case .weather(let m), .route(let m), .calendar(let m), .location(let m):
+        case .weather(let m), .route(let m), .calendar(let m), .location(let m), .guide(let m):
             return m
         }
     }
