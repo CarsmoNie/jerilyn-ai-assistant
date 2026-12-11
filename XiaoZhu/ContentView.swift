@@ -434,8 +434,14 @@ struct RouteCardView: View {
                     .background(Color.accentColor.opacity(0.15), in: Capsule())
             }
 
-            if summary.isTransitEstimate {
-                Text("苹果地图不提供中国区公交算路，上面是驾车参考，点下面按钮看公交地铁方案。")
+            if let extra = summary.extraCostText {
+                Text(extra)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let note = summary.sourceNote {
+                Text(note)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -457,7 +463,7 @@ struct RouteCardView: View {
 
             if let url = summary.mapsURL {
                 Link(destination: url) {
-                    Label("在苹果地图中打开", systemImage: "map")
+                    Label("在高德地图中打开", systemImage: "map")
                         .font(.subheadline.weight(.medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
