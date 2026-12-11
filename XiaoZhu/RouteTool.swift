@@ -17,7 +17,42 @@ struct RouteTool {
     static func plan(origin: String?, destination: String, mode: RouteMode) async throws -> RouteSummary {
         let start = try await resolve(origin)
         let end = try await resolve(destination)
+        return try await option(start: start, end: end, mode: mode)
+    }
 
+    /// 一次算多种方式，能算出来的都留着，供卡片并排比较
+    static func compare(origin: String?, destination: String, prefer: RouteMode) async throws -> RouteComparison {
+        let start = try await resolve(origin)
+        let end = try await resolve(destination)
+
+        let modes: [RouteMode] = [.automobile, .transit, .walking, .riding]
+        var found: [RouteMode: RouteSummary] = [:]
+
+        await withTaskGroup(of: (RouteMode, RouteSummary?).self) { group in
+            for mode in modes {
+                group.addTask {
+                    let summary = try? await option(start: start, end: end, mode: mode)
+                    return (mode, summary)
+                }
+            }
+            for await pair in group {
+                if let summary = pair.1 { found[pair.0] = summary }
+            }
+        }
+
+        let ordered = modes.compactMap { found[$0] }
+        guard !ordered.isEmpty else {
+            throw AssistantError.route("这段路的几种方式都没算出来，换个更具体的地点名再试，比如「正佳广场」。")
+        }
+        return RouteComparison(
+            originName: start.name,
+            destinationName: end.name,
+            options: ordered,
+            requestedMode: prefer
+        )
+    }
+
+    private static func option(start: Place, end: Place, mode: RouteMode) async throws -> RouteSummary {
         switch mode {
         case .walking:
             return try await singlePath(start: start, end: end, mode: .walking, path: "walking")
@@ -117,6 +152,7 @@ struct RouteTool {
         }
 
         let lines = transitLines(from: first)
+        let fee = number(cost?["transit_fee"])
 
         return RouteSummary(
             originName: start.name,
@@ -126,7 +162,7 @@ struct RouteTool {
             requestedMode: .transit,
             steps: lines,
             mapsURL: mapsURL(from: start, to: end, mode: .transit),
-            extraCostText: nil,
+            extraCostText: fee > 0 ? "票价约 \(Int(fee.rounded())) 元" : nil,
             sourceNote: "高德公交方案，含换乘与步行段"
         )
     }
@@ -237,12 +273,11 @@ struct RouteTool {
     // MARK: - 网络
 
     private static func apiKey() throws -> String {
-        let raw = (Bundle.main.object(forInfoDictionaryKey: "AMapKey") as? String ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty || raw.hasPrefix("$(") {
-            throw AssistantError.route("还没配置高德 Key：在 XiaoZhu/Secrets.xcconfig 里填 AMAP_KEY，再重新编译一次。")
+        let key = CredentialsStore.effectiveAmapKey()
+        if key.isEmpty {
+            throw AssistantError.route("还没配置高德 Key：右上角齿轮里填一个，或者在 XiaoZhu/Secrets.xcconfig 里写 AMAP_KEY。")
         }
-        return raw
+        return key
     }
 
     private static func get(_ base: String, _ items: [URLQueryItem]) async throws -> [String: Any] {
