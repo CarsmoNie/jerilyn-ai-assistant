@@ -32,6 +32,8 @@
 		1A2B3C4D5E6F7A8B9C0D1E1A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1A2B3C4D5E6F7A8B9C0D1E1C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1A2B3C4D5E6F7A8B9C0D1E23 /* LocationProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationProvider.swift; sourceTree = "<group>"; };
+		1A2B3C4D5E6F7A8B9C0D1E25 /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Secrets.xcconfig; path = XiaoZhu/Secrets.xcconfig; sourceTree = SOURCE_ROOT; };
+		1A2B3C4D5E6F7A8B9C0D1E26 /* Secrets.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.example.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,6 +77,8 @@
 				1A2B3C4D5E6F7A8B9C0D1E23 /* LocationProvider.swift */,
 				1A2B3C4D5E6F7A8B9C0D1E1A /* Assets.xcassets */,
 				1A2B3C4D5E6F7A8B9C0D1E1C /* Info.plist */,
+				1A2B3C4D5E6F7A8B9C0D1E25 /* Secrets.xcconfig */,
+				1A2B3C4D5E6F7A8B9C0D1E26 /* Secrets.example.xcconfig */,
 			);
 			path = XiaoZhu;
 			sourceTree = "<group>";
@@ -223,11 +227,12 @@
 		};
 		1A2B3C4D5E6F7A8B9C0D1E21 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1A2B3C4D5E6F7A8B9C0D1E25 /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 4F7KTU4GK4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = XiaoZhu/Info.plist;
@@ -247,11 +252,12 @@
 		};
 		1A2B3C4D5E6F7A8B9C0D1E22 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1A2B3C4D5E6F7A8B9C0D1E25 /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 4F7KTU4GK4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = XiaoZhu/Info.plist;

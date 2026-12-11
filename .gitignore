@@ -1,10 +1,12 @@
-# macOS
-.DS_Store
-
 # Xcode
 build/
 DerivedData/
-xcuserdata/
 *.xcuserstate
-*.xcscmblueprint
-*.xccheckout
+xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# 本地密钥，别提交
+XiaoZhu/Secrets.xcconfig
+
+# macOS
+.DS_Store
