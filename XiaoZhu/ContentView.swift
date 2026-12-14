@@ -1,10 +1,39 @@
 import SwiftUI
+import UIKit
+
+private func openAmap(_ webURL: URL) {
+    guard let components = URLComponents(url: webURL, resolvingAgainstBaseURL: false),
+          let items = components.queryItems,
+          let from = items.first(where: { $0.name == "from" })?.value,
+          let to = items.first(where: { $0.name == "to" })?.value else {
+        UIApplication.shared.open(webURL)
+        return
+    }
+    let fromParts = from.split(separator: ",", maxSplits: 2).map(String.init)
+    let toParts = to.split(separator: ",", maxSplits: 2).map(String.init)
+    guard fromParts.count == 3, toParts.count == 3 else { UIApplication.shared.open(webURL); return }
+    let mode = items.first(where: { $0.name == "mode" })?.value
+    let travelType = ["car": "0", "bus": "1", "walk": "2", "ride": "3"][mode ?? "car"] ?? "0"
+    var native = URLComponents(string: "amapuri://route/plan/")!
+    native.queryItems = [
+        URLQueryItem(name: "sid", value: "BGVIS1"), URLQueryItem(name: "slon", value: fromParts[0]),
+        URLQueryItem(name: "slat", value: fromParts[1]), URLQueryItem(name: "sname", value: fromParts[2]),
+        URLQueryItem(name: "did", value: "BGVIS2"), URLQueryItem(name: "dlon", value: toParts[0]),
+        URLQueryItem(name: "dlat", value: toParts[1]), URLQueryItem(name: "dname", value: toParts[2]),
+        URLQueryItem(name: "dev", value: "0"), URLQueryItem(name: "t", value: travelType)
+    ]
+    if let nativeURL = native.url, UIApplication.shared.canOpenURL(nativeURL) { UIApplication.shared.open(nativeURL) }
+    else { UIApplication.shared.open(webURL) }
+}
 
 struct ContentView: View {
     @StateObject private var speech = SpeechRecognizer()
     @State private var messages: [ChatMessage] = []
     @State private var input = ""
     @State private var showSettings = false
+    @State private var selectedTab = 0
+    @State private var todayItems: [CalendarItem] = []
+    @State private var selectedCalendarItem: CalendarItem?
     @FocusState private var inputFocused: Bool
 
     private let router = IntentRouter.shared
@@ -19,11 +48,29 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            conversation
-            suggestions
-            inputBar
+            if selectedTab == 2 {
+                conversation
+                suggestions
+                inputBar
+            } else if selectedTab == 1 {
+                calendarPreview
+            } else if selectedTab == 3 {
+                statisticsPreview
+            } else {
+                dashboard
+            }
+            bottomNavigation
         }
-        .background(Color(.systemGroupedBackground))
+        .background {
+            ZStack {
+                LinearGradient(colors: [Color(red: 1.0, green: 0.95, blue: 0.93), Color(red: 0.90, green: 0.88, blue: 0.99)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [Color.white.opacity(0.92), .clear], center: .topLeading, startRadius: 10, endRadius: 480)
+                RadialGradient(colors: [Color(red: 0.72, green: 0.76, blue: 1.0).opacity(0.28), .clear], center: .bottomTrailing, startRadius: 40, endRadius: 650)
+            }
+            .ignoresSafeArea()
+        }
+        .fontDesign(.rounded)
+        .preferredColorScheme(.light)
         .onAppear {
             seedGreeting()
             // 启动就把凭证仓库读起来，顺便跑一次存储自检
@@ -34,6 +81,9 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .sheet(item: $selectedCalendarItem) { item in
+            CalendarDetailView(item: item)
+        }
     }
 
     // MARK: 顶部
@@ -41,8 +91,11 @@ struct ContentView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("小助").font(.title2.bold())
-                Text("天气 · 路线 · 日程 · 攻略").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(Color.indigo)
+                    Text("小野").font(.title2.bold()).foregroundStyle(Color.black)
+                }
+                Text("你的 AI 生活助手 · 随时为你安排").font(.caption).foregroundStyle(Color.black.opacity(0.55))
             }
             Spacer()
             if speech.isRecording {
@@ -62,10 +115,197 @@ struct ContentView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 10)
-        .padding(.bottom, 10)
+        .padding(.bottom, 14)
+    }
+
+    private var bottomNavigation: some View {
+        HStack(spacing: 0) {
+            navItem("house.fill", "首页", 0)
+            navItem("calendar", "日程", 1)
+            navItem("sparkles", "助手", 2)
+            navItem("chart.bar", "统计", 3)
+        }
+            .padding(.horizontal, 12)
+            .padding(.top, 11)
+            .padding(.bottom, 6)
+            .background(Color.white.opacity(0.98), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white, lineWidth: 1))
+            .shadow(color: Color.indigo.opacity(0.12), radius: 14, y: -3)
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .frame(height: 82)
+    }
+
+    private func navItem(_ icon: String, _ title: String, _ tab: Int) -> some View {
+        Button { selectedTab = tab } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium))
+                Text(title).font(.caption2)
+            }
+            .foregroundStyle(selectedTab == tab ? Color(red: 0.35, green: 0.48, blue: 0.92) : Color.black.opacity(0.45))
+            .frame(maxWidth: .infinity)
+        }
     }
 
     // MARK: 消息列表
+
+    private var dailySummary: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.9))
+                Image(systemName: "sun.max.fill").font(.title3).foregroundStyle(.orange)
+            }
+            .frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("今天想先处理什么？").font(.subheadline.weight(.semibold)).foregroundStyle(Color.black)
+                Text("天气、路线、日程和生活琐事，都可以交给小野。")
+                    .font(.caption).foregroundStyle(Color.black.opacity(0.55)).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.9), lineWidth: 1))
+        .shadow(color: Color.indigo.opacity(0.06), radius: 14, y: 6)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 4)
+    }
+
+    private var dashboard: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Self.weekdayAndDate)
+                            .font(.subheadline).foregroundStyle(Color.black.opacity(0.5))
+                        Text("Hi, Jerilyn")
+                            .font(.title.bold()).foregroundStyle(.black)
+                    }
+                    Spacer()
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.orange)
+                }
+                HStack(spacing: 8) {
+                    dashboardFilter("全部任务", active: true)
+                    dashboardFilter("个人", active: false)
+                    dashboardFilter("工作", active: false)
+                }
+                Text("今天的任务").font(.title3.bold()).foregroundStyle(.black)
+                taskProgressCard
+                if todayItems.isEmpty {
+                    emptyTaskCard
+                } else {
+                    ForEach(todayItems) { item in calendarTaskCard(item) }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .task { await loadTodayEvents() }
+    }
+
+    private func dashboardFilter(_ title: String, active: Bool) -> some View {
+        Text(title).font(.subheadline.weight(active ? .semibold : .regular))
+            .foregroundStyle(active ? .black : Color.black.opacity(0.5))
+            .padding(.horizontal, 18).padding(.vertical, 10)
+            .background(active ? Color.white : Color.white.opacity(0.45), in: Capsule())
+    }
+
+    private var taskProgressCard: some View {
+        let total = todayItems.count
+        let completed = 0
+        let inProgress = 0
+        let pending = max(total - completed - inProgress, 0)
+        let completedRatio = total == 0 ? 0 : Double(completed) / Double(total)
+        let progressRatio = total == 0 ? 0 : Double(inProgress) / Double(total)
+        return HStack(spacing: 16) {
+            ZStack {
+                Circle().stroke(Color.black.opacity(0.08), lineWidth: 9)
+                Circle().trim(from: 0, to: max(completedRatio, 0.001)).stroke(Color.mint, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90))
+                Circle().trim(from: completedRatio, to: min(completedRatio + max(progressRatio, 0.001), 1)).stroke(Color.indigo, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90))
+                Text("\(completed)/\(total)").font(.headline.bold())
+            }.frame(width: 76, height: 76)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(total) 个任务待处理").font(.headline)
+                HStack(spacing: 4) {
+                    Circle().fill(.mint).frame(width: 7, height: 7)
+                    Text("\(completed) 已完成")
+                    Circle().fill(.indigo).frame(width: 7, height: 7)
+                    Text("\(inProgress) 进行中")
+                    Circle().fill(.gray).frame(width: 7, height: 7)
+                    Text("\(pending) 待开始")
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(16).background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func taskCard(_ title: String, time: String, color: Color, done: Bool) -> some View {
+        HStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 4).fill(color).frame(width: 5, height: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.body.weight(.medium)).foregroundStyle(.black)
+                Text(time).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.title3).foregroundStyle(done ? Color.mint : Color.indigo.opacity(0.45))
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var emptyTaskCard: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "checkmark.circle").font(.title2).foregroundStyle(.mint)
+            Text("今天还没有安排").font(.subheadline.weight(.semibold))
+            Text("告诉小野：明天下午三点提醒我开会").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 22)
+        .background(Color.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func calendarTaskCard(_ item: CalendarItem) -> some View {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        let time = item.isAllDay ? "全天" : "\(formatter.string(from: item.start))–\(formatter.string(from: item.end))"
+        return Button { selectedCalendarItem = item } label: {
+            HStack(spacing: 14) {
+                RoundedRectangle(cornerRadius: 4).fill(Color.indigo).frame(width: 5, height: 48)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title).font(.body.weight(.medium)).foregroundStyle(.black)
+                    Text(item.location.map { "\(time) · \($0)" } ?? time).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 13)
+            .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadTodayEvents() async {
+        guard let items = try? await CalendarTool.events(on: Date()) else { return }
+        await MainActor.run { todayItems = items }
+    }
+
+    private static var weekdayAndDate: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "EEEE，M月d日"
+        return formatter.string(from: Date())
+    }
+
+    private var calendarPreview: some View { dashboardPlaceholder(title: "日程", subtitle: "你的日程会显示在这里") }
+    private var statisticsPreview: some View { dashboardPlaceholder(title: "统计", subtitle: "小野会帮你整理生活数据") }
+    private func dashboardPlaceholder(title: String, subtitle: String) -> some View {
+        VStack(spacing: 12) { Spacer(); Image(systemName: "calendar").font(.system(size: 42)).foregroundStyle(.indigo); Text(title).font(.title2.bold()); Text(subtitle).foregroundStyle(.secondary); Spacer() }
+    }
 
     private var conversation: some View {
         ScrollViewReader { proxy in
@@ -109,7 +349,9 @@ struct ContentView: View {
                                     .font(.footnote)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 8)
-                                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                                    .foregroundStyle(Color.indigo)
+                                    .background(Color.white.opacity(0.82), in: Capsule())
+                                    .overlay(Capsule().stroke(Color.indigo.opacity(0.12), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
@@ -134,12 +376,15 @@ struct ContentView: View {
             }
 
             HStack(alignment: .bottom, spacing: 10) {
-                TextField("说点什么…", text: currentTextBinding, axis: .vertical)
+                TextField("", text: currentTextBinding, axis: .vertical)
                     .lineLimit(1...4)
+                    .foregroundStyle(Color.black)
+                    .tint(Color.blue)
                     .focused($inputFocused)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.indigo.opacity(0.12), lineWidth: 1))
                     .submitLabel(.send)
                     .onSubmit(sendCurrent)
                     // 多行输入框的 Return 默认是换行，onSubmit 不会触发，
@@ -152,6 +397,11 @@ struct ContentView: View {
                         if speech.isRecording { speech.stop() }
                         if !cleaned.isEmpty { send(cleaned) }
                     }
+                    .overlay(alignment: .leading) {
+                        if currentText.isEmpty {
+                            Text("说点什么…").foregroundStyle(Color.gray.opacity(0.55)).padding(.leading, 14)
+                        }
+                    }
 
                 micButton
                 sendButton
@@ -160,7 +410,10 @@ struct ContentView: View {
             .padding(.bottom, 10)
         }
         .padding(.top, 8)
-        .background(.bar)
+        .background(Color.white.opacity(0.98), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white, lineWidth: 1))
+        .shadow(color: Color.indigo.opacity(0.12), radius: 18, y: -4)
+        .padding(.horizontal, 10)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -191,19 +444,22 @@ struct ContentView: View {
             }
         } label: {
             Image(systemName: speech.isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                .font(.system(size: 32))
-                .foregroundStyle(speech.isRecording ? Color.red : Color.accentColor)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(speech.isRecording ? Color.red : Color(red: 0.12, green: 0.53, blue: 0.95), in: Circle())
         }
         .accessibilityLabel(speech.isRecording ? "停止录音" : "语音输入")
     }
 
     private var sendButton: some View {
         Button(action: sendCurrent) {
-            Image(systemName: "arrow.up.circle.fill")
-                .font(.system(size: 32))
-                .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(Color(red: 0.12, green: 0.53, blue: 0.95).opacity(canSend ? 1 : 0.42), in: Circle())
         }
-        .disabled(!canSend)
         .accessibilityLabel("发送")
     }
 
@@ -281,7 +537,7 @@ struct ContentView: View {
         messages.append(
             ChatMessage(
                 role: .assistant,
-                text: "我是小助。现在能帮你查天气、算路线、记日程、找攻略。点下面话筒说话，或者直接打字。"
+                text: "我是小野。现在能帮你查天气、算路线、记日程、找攻略。点下面话筒说话，或者直接打字。"
             )
         )
     }
@@ -352,8 +608,30 @@ struct ContentView: View {
                 return (error.localizedDescription, nil, true)
             }
 
+        case .shopping:
+            let keyword = command.shoppingKeyword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !keyword.isEmpty else {
+                return ("想买什么？例如：「帮我在淘宝搜索降噪耳机」。", nil, false)
+            }
+            var components = URLComponents(string: "https://s.taobao.com/search")
+            components?.queryItems = [URLQueryItem(name: "q", value: keyword)]
+            guard let url = components?.url else {
+                return ("淘宝搜索链接生成失败，再试一次商品名称。", nil, true)
+            }
+            return ("我已经按「(keyword)」生成淘宝搜索，点击按钮后会交给淘宝 App 继续选择。", .taobaoSearch(keyword: keyword, url: url), false)
+
         case .help:
-            return (Self.helpText, nil, false)
+            do {
+                let request = try DeepSeekLocalClient.request(text: text)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw URLError(.badServerResponse)
+                }
+                let decoded = try JSONDecoder().decode(DeepSeekLocalClient.Response.self, from: data)
+                return (decoded.message, nil, false)
+            } catch {
+                return ("暂时连不上 DeepSeek，请确认 Mac 上的 FastAPI 正在运行。", nil, true)
+            }
         }
     }
 
@@ -364,7 +642,22 @@ struct ContentView: View {
     • 路线：「从当前位置到太古汇的路线查询」「太古汇怎么走」
     • 日程：「明天下午三点提醒我开会」「今天有什么安排」
     • 攻略：「太古汇附近有什么好吃的探店帖」（需要先在设置里配 MCP 服务）
+    • 淘宝：「帮我在淘宝搜索降噪耳机」
     """
+}
+
+private enum DeepSeekLocalClient {
+    struct RequestBody: Encodable { let message: String }
+    struct Response: Decodable { let message: String }
+
+    static func request(text: String) throws -> URLRequest {
+        guard let url = URL(string: "http://192.168.3.43:8000/api/v1/chat") else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(RequestBody(message: text))
+        return request
+    }
 }
 
 // MARK: - 单条消息
@@ -382,7 +675,7 @@ struct MessageRow: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Color.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
 
         case .assistant:
@@ -390,19 +683,21 @@ struct MessageRow: View {
                 if message.pending {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(message.text).font(.subheadline).foregroundStyle(.secondary)
+                        Text(message.text).font(.subheadline).foregroundStyle(Color.black.opacity(0.55))
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Color.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
                 } else {
                     if !message.text.isEmpty {
                         Text(message.text)
                             .font(.body)
-                            .foregroundStyle(message.isError ? Color.red : Color.primary)
+                            .foregroundStyle(message.isError ? Color.red : Color.black)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .background(Color.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
                     }
                     if let card = message.card {
                         CardView(card: card)
@@ -410,6 +705,29 @@ struct MessageRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct CalendarDetailView: View {
+    let item: CalendarItem
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(item.title).font(.title2.bold()).foregroundStyle(.black)
+                Label(item.isAllDay ? "全天" : "\(item.start.formatted(date: .abbreviated, time: .shortened)) – \(item.end.formatted(date: .omitted, time: .shortened))", systemImage: "clock")
+                if let location = item.location, !location.isEmpty { Label(location, systemImage: "mappin.and.ellipse") }
+                Spacer()
+            }
+            .foregroundStyle(.secondary)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.96, green: 0.96, blue: 1.0).ignoresSafeArea())
+            .navigationTitle("日程详情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } } }
         }
     }
 }
@@ -433,6 +751,48 @@ struct CardView: View {
             EventListCardView(title: title, items: items)
         case .notes(let result):
             NoteCardView(result: result)
+        case .taobaoSearch(let keyword, let url):
+            TaobaoSearchCardView(keyword: keyword, url: url)
+        }
+    }
+}
+
+struct TaobaoSearchCardView: View {
+    let keyword: String
+    let url: URL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("淘宝搜索", systemImage: "cart.fill")
+                .font(.headline)
+            Text(keyword)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Button {
+                openTaobaoSearch()
+            } label: {
+                Label("打开淘宝搜索", systemImage: "arrow.up.right.square")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            Text("仅打开淘宝搜索页面，不会自动下单或付款。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func openTaobaoSearch() {
+        var taobaoComponents = URLComponents(string: "taobao://s.taobao.com/search")
+        taobaoComponents?.queryItems = [URLQueryItem(name: "q", value: keyword)]
+        if let taobaoURL = taobaoComponents?.url,
+           UIApplication.shared.canOpenURL(taobaoURL) {
+            UIApplication.shared.open(taobaoURL)
+        } else {
+            UIApplication.shared.open(url)
         }
     }
 }
@@ -547,7 +907,9 @@ struct RouteCardView: View {
             }
 
             if let url = summary.mapsURL {
-                Link(destination: url) {
+                Button {
+                    openAmap(url)
+                } label: {
                     Label("在高德地图中打开", systemImage: "map")
                         .font(.subheadline.weight(.medium))
                         .frame(maxWidth: .infinity)
@@ -625,7 +987,9 @@ struct RouteOptionsCardView: View {
                 Spacer()
 
                 if let url = option.mapsURL {
-                    Link(destination: url) {
+                    Button {
+                        openAmap(url)
+                    } label: {
                         Label("高德", systemImage: "arrow.up.right.square")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 10)

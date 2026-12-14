@@ -88,7 +88,11 @@ struct RouteTool {
 
         let distance = number(first["distance"])
         let cost = first["cost"] as? [String: Any]
-        let duration = number(cost?["duration"])
+        let rawDuration = number(cost?["duration"])
+        let durationWasAdjusted = isDurationImplausible(distanceMeters: distance, seconds: rawDuration, mode: mode)
+        let duration = durationWasAdjusted
+            ? estimatedDuration(distanceMeters: distance, mode: mode)
+            : rawDuration
         let tolls = number(cost?["tolls"])
 
         let steps = (first["steps"] as? [[String: Any]] ?? [])
@@ -106,7 +110,7 @@ struct RouteTool {
             steps: Array(steps),
             mapsURL: mapsURL(from: start, to: end, mode: mode),
             extraCostText: tolls > 0 && mode == .automobile ? "过路费约 \(Int(tolls.rounded())) 元" : nil,
-            sourceNote: "数据来自高德地图" + (mode == .automobile ? "，含实时路况" : "")
+            sourceNote: "数据来自高德地图" + (mode == .automobile ? "，含实时路况" : "") + (durationWasAdjusted ? "；耗时异常，已按距离估算" : "")
         )
     }
 
@@ -342,6 +346,30 @@ struct RouteTool {
         if let parsed = value as? Double { return parsed }
         if let parsed = value as? Int { return Double(parsed) }
         return 0
+    }
+
+    /// 防止第三方接口偶发返回 0/60 秒等明显不合理的耗时，直接展示成「1 分钟」。
+    private static func isDurationImplausible(distanceMeters: Double, seconds: Double, mode: RouteMode) -> Bool {
+        guard distanceMeters > 1000 else { return seconds <= 0 }
+        let minimumSpeedMetersPerSecond: Double
+        switch mode {
+        case .walking: minimumSpeedMetersPerSecond = 3.0
+        case .riding: minimumSpeedMetersPerSecond = 8.0
+        case .automobile: minimumSpeedMetersPerSecond = 35.0
+        case .transit: minimumSpeedMetersPerSecond = 25.0
+        }
+        return seconds <= 0 || seconds < distanceMeters / minimumSpeedMetersPerSecond * 0.5
+    }
+
+    private static func estimatedDuration(distanceMeters: Double, mode: RouteMode) -> Double {
+        let metersPerSecond: Double
+        switch mode {
+        case .walking: metersPerSecond = 1.25
+        case .riding: metersPerSecond = 5.0
+        case .automobile: metersPerSecond = 8.0
+        case .transit: metersPerSecond = 4.0
+        }
+        return max(distanceMeters / metersPerSecond, 60)
     }
 
     private static func stripTags(_ text: String) -> String {

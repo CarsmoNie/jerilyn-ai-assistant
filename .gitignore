@@ -8,5 +8,11 @@ xcuserdata/
 # 本地密钥，别提交
 XiaoZhu/Secrets.xcconfig
 
+# Backend secrets and local environments
+backend/.env
+backend/.venv/
+__pycache__/
+*.py[cod]
+
 # macOS
 .DS_Store

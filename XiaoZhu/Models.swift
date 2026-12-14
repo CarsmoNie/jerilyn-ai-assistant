@@ -26,6 +26,7 @@ enum AssistantCard {
     case eventSaved(CalendarEventDraft)
     case eventList(title: String, items: [CalendarItem])
     case notes(GuideResult)
+    case taobaoSearch(keyword: String, url: URL)
 }
 
 // MARK: - 天气

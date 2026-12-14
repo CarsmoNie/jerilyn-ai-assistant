@@ -8,6 +8,7 @@ enum CommandKind {
     case createEvent
     case querySchedule
     case guide
+    case shopping
     case help
 }
 
@@ -24,6 +25,8 @@ struct ParsedCommand {
     var queryDate: Date?
     /// 找攻略的关键词
     var keyword: String?
+    /// 淘宝搜索关键词
+    var shoppingKeyword: String?
 }
 
 // MARK: - 正则小工具
@@ -73,6 +76,7 @@ final class IntentRouter {
         if isCreateEvent(text) { return parseCreateEvent(text) }
         if isQuerySchedule(text) { return parseQuerySchedule(text) }
         if isRoute(text) { return parseRoute(text) }
+        if isShopping(text) { return parseShopping(text) }
         if isGuide(text) { return parseGuide(text) }
         if let city = detectCity(text), text.count <= 12 {
             // 只说「广州」也当成天气查询
@@ -113,6 +117,22 @@ final class IntentRouter {
     }
 
     // MARK: 路线
+
+    // MARK: 淘宝搜索
+
+    private func isShopping(_ text: String) -> Bool {
+        let keys = ["淘宝", "买", "购买", "商品", "搜一下", "搜索一下", "搜索", "帮我搜", "帮我搜索", "比价"]
+        return keys.contains { text.contains($0) }
+    }
+
+    private func parseShopping(_ text: String) -> ParsedCommand {
+        var command = ParsedCommand(kind: .shopping)
+        var keyword = text
+        keyword = zhuRemove("^(帮我|请帮我|帮我在淘宝|在淘宝|淘宝上|淘宝里|淘宝|帮我)\\s*", from: keyword)
+        keyword = zhuRemove("(搜索一下|搜索|搜一下|搜|找一下|找|买|购买|比价|商品|可以吗|好吗)[：:，,。！？!?]?", from: keyword)
+        command.shoppingKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        return command
+    }
 
     private func isRoute(_ text: String) -> Bool {
         let keys = ["怎么走", "怎么去", "怎么到", "如何走", "如何到", "路线", "导航", "多远", "多久能到", "多久到",
